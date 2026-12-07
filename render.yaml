@@ -1,0 +1,28 @@
+# Render-Blueprint: ein Web-Service, der Frontend (dist/) und API (/api) gemeinsam ausliefert.
+# Anleitung: README → „Veröffentlichen“.
+services:
+  - type: web
+    name: knowledgematch
+    runtime: node
+    plan: free
+    region: frankfurt
+    buildCommand: npm ci --include=dev && npm run build
+    startCommand: npm start
+    healthCheckPath: /api/health
+    autoDeploy: true
+    envVars:
+      - key: NODE_ENV
+        value: production
+      - key: NODE_VERSION
+        value: "24"
+      # Render steht vor der App als Proxy – nötig, damit das KI-Limit pro Besucher zählt.
+      - key: TRUST_PROXY
+        value: "1"
+      - key: AI_LIMIT_PER_HOUR
+        value: "40"
+      - key: AI_LIMIT_PER_DAY
+        value: "500"
+      # Optional: ohne Schlüssel läuft die App mit lokalen Funktionen (keine KI-Kosten).
+      # Der Wert wird im Render-Dashboard eingetragen, nie in dieser Datei.
+      - key: ANTHROPIC_API_KEY
+        sync: false
