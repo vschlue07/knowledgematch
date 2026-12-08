@@ -65,6 +65,8 @@ export type DocumentFileType = "pdf" | "pptx" | "docx" | "txt" | "md";
 /** Ein zusammenhängender Textabschnitt eines Dokuments (Folie, Seite oder Absatzblock). */
 export interface DocumentSection {
   label: string;
+  /** Folientitel bzw. Kapitelüberschrift – getrennt vom Inhalt, damit daraus keine Quizfragen entstehen. */
+  title?: string;
   text: string;
 }
 
@@ -80,6 +82,41 @@ export interface StudyDocument {
   charCount: number;
   /** true, wenn der Text wegen der Größenbegrenzung gekürzt wurde. */
   truncated: boolean;
+  createdAt: string;
+}
+
+/** Ein Lernzettel zu einem hochgeladenen Dokument (von der KI oder lokal erstellt). */
+export interface StudyNotesSection {
+  heading: string;
+  points: string[];
+  /** Fundstelle(n), z. B. "Folie 3–5". */
+  sourceRef: string;
+}
+
+export interface StudyNotesTerm {
+  term: string;
+  definition: string;
+  sourceRef: string;
+}
+
+export interface StudyNotesSelfTest {
+  question: string;
+  answer: string;
+}
+
+export interface StudyNotes {
+  id: string;
+  documentId: string;
+  subjectId: string;
+  topicId: string;
+  docName: string;
+  source: "ai" | "local";
+  title: string;
+  overview: string;
+  sections: StudyNotesSection[];
+  keyTerms: StudyNotesTerm[];
+  selfTest: StudyNotesSelfTest[];
+  examTips: string[];
   createdAt: string;
 }
 

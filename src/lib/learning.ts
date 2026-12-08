@@ -4,6 +4,7 @@ import { DOC_AI_LIMITS, type GeneratedQuestion, type Explanation } from "@shared
 import { gradeChoice, gradeTextByKeywords } from "@shared/knowledge";
 import { aiApi, aiUsable, type AiSource } from "./ai";
 import { generateDocumentQuestions } from "./docQuestions";
+import { sectionHeading } from "./textQuality";
 import { shuffle, uid } from "./utils";
 import { CATALOG } from "@/data/catalog";
 import { LESSONS } from "@/data/lessons";
@@ -76,7 +77,7 @@ export interface TaskHooks {
   signal?: AbortSignal;
 }
 
-function aiFailureNotice(e: unknown, signal: AbortSignal | undefined, rest: string) {
+export function aiFailureNotice(e: unknown, signal: AbortSignal | undefined, rest: string) {
   return signal?.aborted ? `KI übersprungen – ${rest}` : `KI nicht verfügbar (${(e as Error).message}) – ${rest}`;
 }
 
@@ -159,7 +160,11 @@ export function quizSource(res: { source: AiSource; questions: Question[] }): "a
 
 /** Wählt für die KI gleichmäßig verteilte Abschnitte aus, bis das Zeichenbudget erreicht ist. */
 export function sectionsForAi(sections: DocumentSection[], maxChars = DOC_AI_LIMITS.docChars): DocumentSection[] {
-  const clipped = sections.map((s) => ({ label: s.label, text: s.text.slice(0, DOC_AI_LIMITS.sectionChars) }));
+  const clipped = sections.map((s): DocumentSection => {
+    const { title, body } = sectionHeading(s);
+    const text = body.slice(0, DOC_AI_LIMITS.sectionChars);
+    return title ? { label: s.label, title: title.slice(0, 200), text } : { label: s.label, text };
+  });
   const total = clipped.reduce((n, s) => n + s.text.length, 0);
   if (total <= maxChars) return clipped.slice(0, DOC_AI_LIMITS.sections);
   const ratio = maxChars / total;
@@ -291,8 +296,9 @@ function documentExplanation(topicName: string, intro: string, mistakeAnalysis: 
   const all = docs.flatMap((d) => d.sections.map((s) => ({ doc: d, s, hit: refs.has(`${d.id}|${s.label}`) })));
   const chosen = [...all.filter((x) => x.hit), ...all.filter((x) => !x.hit)].slice(0, 4);
   const passages = chosen.map((x) => {
-    // Erste Zeile (meist Folien-/Seitentitel) absetzen, restliche Zeilen zu Fließtext verbinden
-    const flat = x.s.text.replace(/\n/, ": ").replace(/\n/g, " ");
+    // Folien-/Seitentitel absetzen, restliche Zeilen zu Fließtext verbinden
+    const { title, body } = sectionHeading(x.s);
+    const flat = `${title ? `${title}: ` : ""}${body.replace(/\n/g, " ")}`;
     return `${x.doc.name} · ${x.s.label}${x.hit ? " (hier lagen deine Fehler)" : ""} – ${flat.length > 600 ? `${flat.slice(0, 600)} …` : flat}`;
   });
   return {

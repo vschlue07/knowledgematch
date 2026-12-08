@@ -57,9 +57,18 @@ Unter **Meine Fächer → Fach öffnen → Lernmaterialien** lassen sich Vorlesu
 - **Extraktion im Browser:** Die Datei verlässt das Gerät nicht. Gespeichert wird nur der Text je Folie, Seite oder Abschnitt (`src/lib/extract/`).
   - Limits: 30 MB pro Datei, 80.000 Zeichen pro Dokument, 1,5 Mio. Zeichen insgesamt.
 - **Quiz erstellen:** 5–20 Fragen, Schwierigkeitsgrad wählbar. Jede Frage nennt ihre Quelle („Folie 4“, „Seite 2“); in der Auswertung steht „Nachlesen: Datei · Folie 4“.
-  - **Mit KI:** `POST /api/ai/document-questions` erzeugt Fragen aller vier Typen ausschließlich aus dem Material. Höchstens 60.000 Zeichen werden gesendet, bei längeren Dokumenten gleichmäßig über alle Abschnitte verteilt. Der Dokumenttext wird im Prompt als Daten behandelt, nicht als Anweisung.
+  - **Mit KI:** `POST /api/ai/document-questions` erzeugt Fragen aller vier Typen ausschließlich aus dem Material. Höchstens 60.000 Zeichen werden gesendet, bei längeren Dokumenten gleichmäßig über alle Abschnitte verteilt. Der Dokumenttext wird im Prompt als Daten behandelt, nicht als Anweisung. Der Prompt enthält feste Qualitätsregeln: keine Fragen zu Überschriften, Agenda oder Organisatorischem, nur vollständige und für sich verständliche Sätze in Frage, Optionen und Aussagen, plausible Distraktoren, Selbstprüfung vor der Ausgabe.
   - **Ohne KI:** Ein regelbasierter Generator (`src/lib/docQuestions.ts`) erstellt Lückentext-, Wahr/Falsch-, Mehrfachauswahl- und Definitionsfragen aus Schlüsselbegriffen des Textes. Die Qualität ist gut für Fakten- und Begriffswissen, aber deutlich einfacher als KI-Fragen.
+- **Überschriften und Fragmente:** Folientitel (Titel-Platzhalter der PPTX) und Word/Markdown-Überschriften werden getrennt vom Inhalt gespeichert (`DocumentSection.title`); bei PDFs und älteren Uploads wird eine überschriftartige erste Zeile erkannt. Der lokale Generator nutzt nur vollständige Aussagen (`src/lib/textQuality.ts`): mit Verb, nicht abgebrochen (Komma, Doppelpunkt, „…“ am Ende), keine Stichpunkte mit Pfeilen, keine Fragen oder Strukturzeilen wie „Agenda“. Abkürzungen wie „z. B.“ oder „1. Normalform“ zerteilen keine Sätze mehr.
 - Die erzeugten Fragen fließen danach auch in normale Quizze und „Gezielt üben“ des Themas ein. Erklärungen beim Üben zitieren die passenden Stellen aus den Unterlagen.
+
+### Lernzettel
+
+Bei jedem Dokument erstellt **Lernzettel** eine Lernzusammenfassung (Route `/lernzettel/:id`, höchstens einer pro Dokument, „Neu erstellen“ ersetzt ihn).
+
+- **Mit KI:** `POST /api/ai/study-notes` liefert (Structured Output, `StudyNotesSchema`) Überblick, thematisch gegliederte Abschnitte mit Kernaussagen in ganzen Sätzen, Schlüsselbegriffe mit Definition, Selbsttest-Fragen mit Musterantwort und Prüfungstipps, jeweils mit Fundstelle.
+- **Ohne KI:** `src/lib/studyNotes.ts` stellt die Kernaussagen nach Folientiteln/Kapiteln geordnet zusammen (Fortsetzungsfolien werden zusammengefasst, Agenda/Literatur weggelassen), dazu Definitionen und Selbsttest-Fragen daraus.
+- **Nutzen:** Antworten im Selbsttest einzeln aufdecken, **Drucken / PDF** (Druckansicht ohne Navigation, alle Antworten sichtbar) und **Markdown**-Download. Lernzettel sind Teil der Datensicherung.
 
 ## Für Besucher: Einstieg, Daten und Kostenschutz
 

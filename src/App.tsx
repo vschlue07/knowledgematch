@@ -29,6 +29,7 @@ export default function App() {
             <Route path="ueben/:topicId" element={<Pages.PracticePage />} />
             <Route path="verlauf" element={<Pages.HistoryPage />} />
             <Route path="einstellungen" element={<Pages.SettingsPage />} />
+            <Route path="lernzettel/:notesId" element={<Pages.StudyNotesPage />} />
             <Route
               path="*"
               element={

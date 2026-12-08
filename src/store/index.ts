@@ -11,6 +11,7 @@ import type {
   QuizSession,
   SessionKind,
   StudyDocument,
+  StudyNotes,
   Subject,
   Topic,
   User,
@@ -73,6 +74,8 @@ interface State {
   questions: Question[];
   /** Hochgeladene Unterlagen (nur extrahierter Text). */
   documents: StudyDocument[];
+  /** Lernzettel zu hochgeladenen Unterlagen (höchstens einer pro Dokument). */
+  studyNotes: StudyNotes[];
   sessions: QuizSession[];
   answers: QuizAnswer[];
   settings: Settings;
@@ -86,7 +89,7 @@ interface State {
 }
 
 /** Daten, die in eine Sicherungsdatei geschrieben bzw. daraus wiederhergestellt werden. */
-export type BackupData = Pick<State, "mode" | "user" | "subjects" | "topics" | "questions" | "documents" | "sessions" | "answers" | "settings" | "coachMessages">;
+export type BackupData = Pick<State, "mode" | "user" | "subjects" | "topics" | "questions" | "documents" | "studyNotes" | "sessions" | "answers" | "settings" | "coachMessages">;
 
 interface Actions {
   startDemo: () => void;
@@ -107,6 +110,8 @@ interface Actions {
   addDocument: (d: Omit<StudyDocument, "id" | "createdAt">) => string;
   updateDocument: (id: string, patch: Partial<Pick<StudyDocument, "topicId" | "name">>) => void;
   deleteDocument: (id: string) => void;
+  saveStudyNotes: (n: StudyNotes) => void;
+  deleteStudyNotes: (id: string) => void;
   startQuiz: (q: Omit<ActiveQuiz, "id" | "current" | "responses" | "startedAt">) => string;
   setResponse: (questionId: string, given: GivenAnswer) => void;
   confirmResponse: (questionId: string, grade?: Grade) => void;
@@ -144,6 +149,7 @@ const initial: State = {
   topics: [],
   questions: [],
   documents: [],
+  studyNotes: [],
   sessions: [],
   answers: [],
   settings: DEFAULT_SETTINGS,
@@ -178,7 +184,7 @@ export const useStore = create<State & Actions>()(
         }),
       resetData: () => {
         if (get().mode === "demo") get().startDemo();
-        else set({ subjects: [], topics: [], questions: [], documents: [], sessions: [], answers: [], activeQuiz: null, practice: null, coachMessages: [] });
+        else set({ subjects: [], topics: [], questions: [], documents: [], studyNotes: [], sessions: [], answers: [], activeQuiz: null, practice: null, coachMessages: [] });
       },
       logout: () => set({ initialized: false, activeQuiz: null, practice: null }),
       updateUser: (patch) => set((s) => ({ user: { ...s.user, ...patch } })),
@@ -206,6 +212,7 @@ export const useStore = create<State & Actions>()(
             topics: s.topics.filter((t) => !topicIds.has(t.id)),
             questions: s.questions.filter((q) => !topicIds.has(q.topicId)),
             documents: s.documents.filter((d) => d.subjectId !== id),
+            studyNotes: s.studyNotes.filter((n) => n.subjectId !== id),
             sessions: s.sessions.filter((x) => !sessionIds.has(x.id)),
             answers: s.answers.filter((a) => !sessionIds.has(a.sessionId)),
             activeQuiz: s.activeQuiz?.subjectId === id ? null : s.activeQuiz,
@@ -223,6 +230,7 @@ export const useStore = create<State & Actions>()(
           topics: s.topics.filter((t) => t.id !== id),
           questions: s.questions.filter((q) => q.topicId !== id),
           documents: s.documents.filter((d) => d.topicId !== id),
+          studyNotes: s.studyNotes.filter((n) => n.topicId !== id),
           answers: s.answers.filter((a) => a.topicId !== id),
           sessions: s.sessions.map((x) => ({ ...x, topicIds: x.topicIds.filter((t) => t !== id) })),
           practice: s.practice?.topicId === id ? null : s.practice,
@@ -237,13 +245,16 @@ export const useStore = create<State & Actions>()(
       updateDocument: (id, patch) =>
         set((s) => ({
           documents: s.documents.map((d) => (d.id === id ? { ...d, ...patch } : d)),
+          studyNotes: s.studyNotes.map((n) => (n.documentId === id ? { ...n, topicId: patch.topicId ?? n.topicId, docName: patch.name ?? n.docName } : n)),
           // Noch nie beantwortete Fragen wandern mit dem Dokument ins neue Thema
           questions: patch.topicId
             ? s.questions.map((q) => (q.documentId === id && !s.answers.some((a) => a.questionId === q.id) ? { ...q, topicId: patch.topicId! } : q))
             : s.questions,
         })),
       // Bereits erzeugte Fragen bleiben erhalten, damit alte Ergebnisse vollständig bleiben.
-      deleteDocument: (id) => set((s) => ({ documents: s.documents.filter((d) => d.id !== id) })),
+      deleteDocument: (id) => set((s) => ({ documents: s.documents.filter((d) => d.id !== id), studyNotes: s.studyNotes.filter((n) => n.documentId !== id) })),
+      saveStudyNotes: (n) => set((s) => ({ studyNotes: [...s.studyNotes.filter((x) => x.documentId !== n.documentId), n] })),
+      deleteStudyNotes: (id) => set((s) => ({ studyNotes: s.studyNotes.filter((n) => n.id !== id) })),
 
       startQuiz: (q) => {
         const id = uid("quiz");

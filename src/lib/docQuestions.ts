@@ -3,6 +3,7 @@
 // Lückentexte, Wahr/Falsch-Aussagen, Mehrfachauswahl und Definitionsfragen.
 import type { Difficulty, DifficultySetting, Question, QuestionType, StudyDocument } from "@shared/types";
 import { shuffle, uid } from "./utils";
+import { endsMidSentence, isCompleteStatement, isStructuralLine, sectionHeading } from "./textQuality";
 
 const STOPWORDS = new Set(
   `aber alle allem allen aller alles also auch auf aus bei beim bereits bis bzw dabei dadurch daher damit dann darauf darf
@@ -36,11 +37,36 @@ const escapeRe = (s: string) => s.replace(/[.*+?^${}()|[\]\\]/g, "\\$&");
 const termRe = (t: string) => new RegExp(`(?<![\\p{L}\\p{N}])${escapeRe(t)}(?![\\p{L}\\p{N}])`, "gu");
 const isAcronym = (w: string) => /^[\p{Lu}]{2,6}s?$/u.test(w);
 
+/** Abkürzungen, nach deren Punkt kein Satz endet („z. B. Kunden“, „ca. 20 %“, „Prof. Meier“). */
+const ABBREVIATIONS = new Set(
+  `z b d h u a o ä i d r s v g bzw ca usw etc vgl ggf evtl inkl exkl bspw sog max min nr abb kap tab prof dr dipl mio mrd
+  jh ff f ggü insb einschl zzgl abs art st str gem lt bzgl allg hrsg aufl bd ebd`
+    .split(/\s+/)
+    .filter(Boolean),
+);
+
+function splitLine(line: string): string[] {
+  const out: string[] = [];
+  let start = 0;
+  for (const m of line.matchAll(/([.!?])\s+(?=[\p{Lu}„"])/gu)) {
+    const end = m.index! + 1;
+    if (m[1] === ".") {
+      const before = line.slice(start, m.index).match(/([\p{L}\p{N}]+)$/u)?.[1] ?? "";
+      // Abkürzung, Einzelbuchstabe oder Ordinalzahl („die 1. Normalform“) → kein Satzende
+      if (ABBREVIATIONS.has(before.toLowerCase()) || /^\p{L}$/u.test(before) || /^\d+$/.test(before)) continue;
+    }
+    out.push(line.slice(start, end));
+    start = end;
+  }
+  out.push(line.slice(start));
+  return out;
+}
+
 export function splitSentences(text: string): string[] {
   return text
     .split(/\n+/)
-    .flatMap((line) => line.split(/(?<=[.!?])\s+(?=[\p{Lu}„"])/u))
-    .map((s) => s.replace(/^[•\-–*▪●◦·\d.)\s]+/u, "").trim())
+    .flatMap(splitLine)
+    .map((s) => s.replace(/^(?:[•\-–*▪●◦·➢►→✓]|\d{1,2}[.)](?=\s)|[a-z][)](?=\s))\s*/u, "").trim())
     .filter(Boolean);
 }
 
@@ -87,9 +113,13 @@ function wordCount(s: string) {
   return (s.match(WORD) ?? []).length;
 }
 
-function usable(s: string) {
-  const letters = (s.match(/\p{L}/gu) ?? []).length;
-  return wordCount(s) >= 6 && wordCount(s) <= 40 && letters / s.length > 0.6 && !/[:?]$/.test(s) && !/https?:\/\//.test(s);
+/** Lockerer Filter für Definitionszeilen („Stammdaten: langfristig gültige Daten …“) – nur für Freitextfragen. */
+function definitionCandidate(s: string, title?: string) {
+  const t = s.trim();
+  if (title && t.toLowerCase() === title.toLowerCase()) return false;
+  if (isStructuralLine(t) || endsMidSentence(t) || /\?/.test(t) || /https?:\/\//.test(t)) return false;
+  const letters = (t.match(/\p{L}/gu) ?? []).length;
+  return wordCount(t) >= 5 && wordCount(t) <= 45 && letters / t.length > 0.6;
 }
 
 function asSentence(s: string) {
@@ -123,15 +153,25 @@ const DEFINITION_PATTERNS: RegExp[] = [
   /^(?<term>[\p{Lu}][\p{L}\p{N}-]+(?:\s[\p{L}\p{N}-]+){0,2})\s*[:–—]\s+(?<rest>.+)$/u,
 ];
 
+/** Allgemeine Wörter, die zwar wie ein Begriff am Satzanfang stehen, aber keinen Fachbegriff definieren. */
+const GENERIC_HEADS = new Set(
+  `ursachen ursache gründe grund folgen folge vorteile vorteil nachteile nachteil merkmale merkmal aufgaben aufgabe beispiele
+  probleme problem ergebnis ergebnisse voraussetzungen voraussetzung ansatz idee hintergrund herausforderungen`
+    .split(/\s+/)
+    .filter(Boolean),
+);
+
 function definitionOf(s: Sentence, keyTerms: Set<string>): { term: string; rest: string } | null {
   for (const re of DEFINITION_PATTERNS) {
     const m = re.exec(s.text);
     if (!m?.groups) continue;
     const term = m.groups.term.trim();
     const head = term.split(/\s/)[0];
-    if (STOPWORDS.has(head.toLowerCase())) continue;
-    // Beim Doppelpunkt-Muster nur echte Fachbegriffe akzeptieren (sonst z. B. "Ziel: …")
-    if (re === DEFINITION_PATTERNS[2] && !keyTerms.has(head)) continue;
+    if (STOPWORDS.has(head.toLowerCase()) || GENERIC_HEADS.has(head.toLowerCase())) continue;
+    // Außer bei „Unter X versteht man …“ nur echte Fachbegriffe akzeptieren (sonst z. B. „Ursachen sind …“, „Ziel: …“)
+    // Lange Komposita und Bindestrich-Begriffe („Sicherheitsbestand“, „Just-in-Time“) gelten ebenfalls als Fachbegriff.
+    const technical = keyTerms.has(head) || keyTerms.has(term) || head.length >= 10 || /\p{L}-\p{L}/u.test(head);
+    if (re !== DEFINITION_PATTERNS[1] && !technical) continue;
     if (wordCount(m.groups.rest) < 4) continue;
     return { term, rest: m.groups.rest };
   }
@@ -144,6 +184,31 @@ function keywordGroups(text: string, exclude: string, keyTerms: Set<string>): st
   return ranked.filter((w) => w.length >= 5 || keyTerms.has(w)).slice(0, 4).map((w) => [w.toLowerCase()]);
 }
 
+/** Zeilen eines Dokuments mit Fundstelle und Überschrift (Überschrift selbst ist nicht enthalten). */
+export function documentLines(doc: Pick<StudyDocument, "sections">) {
+  return doc.sections.flatMap((sec) => {
+    const { title, body } = sectionHeading(sec);
+    return splitSentences(body).map((t) => ({ text: t, label: sec.label, title }));
+  });
+}
+
+/** Definitionen („X ist …“, „Unter X versteht man …“, „X: …“) für Lernzettel und Freitextfragen. */
+export function extractDefinitions(doc: Pick<StudyDocument, "sections">, max = 15): { term: string; definition: string; sourceRef: string }[] {
+  const lines = documentLines(doc);
+  const keyTerms = new Set(extractKeyTerms(lines.map((l) => l.text)));
+  const seen = new Set<string>();
+  const out: { term: string; definition: string; sourceRef: string }[] = [];
+  for (const l of lines) {
+    if (!definitionCandidate(l.text, l.title)) continue;
+    const def = definitionOf({ ...l, terms: [] }, keyTerms);
+    if (!def || seen.has(def.term.toLowerCase())) continue;
+    seen.add(def.term.toLowerCase());
+    out.push({ term: def.term, definition: asSentence(l.text), sourceRef: l.label });
+    if (out.length >= max) break;
+  }
+  return out;
+}
+
 export interface DocQuestionOptions {
   count: number;
   difficulty: DifficultySetting;
@@ -152,20 +217,24 @@ export interface DocQuestionOptions {
 }
 
 export function generateDocumentQuestions(doc: StudyDocument, o: DocQuestionOptions): Question[] {
-  const allSentences = doc.sections.flatMap((sec) => splitSentences(sec.text).map((t) => ({ text: t, label: sec.label })));
+  // Überschriften (Folientitel, Kapitel) werden vom Inhalt getrennt und nie als Aussage abgefragt.
+  const allSentences = documentLines(doc);
   const keyTermList = extractKeyTerms(allSentences.map((s) => s.text));
   const keyTerms = new Set(keyTermList);
+  const withTerms = (s: { text: string; label: string }) => ({ ...s, terms: keyTermList.filter((t) => termRe(t).test(s.text)) });
+  // Nur vollständige, eigenständige Aussagen für Lückentext, Wahr/Falsch und Mehrfachauswahl.
   const sentences: Sentence[] = allSentences
-    .filter((s) => usable(s.text))
-    .map((s) => ({ ...s, terms: keyTermList.filter((t) => termRe(t).test(s.text)) }))
+    .filter((s) => isCompleteStatement(s.text, s.title))
+    .map(withTerms)
     .filter((s) => s.terms.length > 0);
+  const definitionLines: Sentence[] = allSentences.filter((s) => definitionCandidate(s.text, s.title)).map(withTerms);
 
   const candidates: Candidate[] = [];
   const termFreq = new Map(keyTermList.map((t) => [t, sentences.filter((s) => s.terms.includes(t)).length]));
 
-  for (const s of sentences) {
+  // 1) Definitionsfragen (Freitext) – auch aus Stichpunkten der Form „Begriff: Erklärung“
+  for (const s of definitionLines) {
     const key = s.text;
-    // 1) Definitionsfrage (Freitext)
     const def = definitionOf(s, keyTerms);
     if (def) {
       const groups = keywordGroups(def.rest, def.term, keyTerms);
@@ -184,7 +253,10 @@ export function generateDocumentQuestions(doc: StudyDocument, o: DocQuestionOpti
         });
       }
     }
+  }
 
+  for (const s of sentences) {
+    const key = s.text;
     // 2) Lückentext (Single Choice) – für jeden Fachbegriff im Satz mit genügend Ablenkern
     for (const term of s.terms.slice(0, 2)) {
       const wrong = distractors(term, s.text, keyTermList, 3);

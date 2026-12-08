@@ -1,6 +1,6 @@
 import { useRef, useState } from "react";
 import { useNavigate } from "react-router-dom";
-import { AlertTriangle, CheckCircle2, FileText, Loader2, Presentation, Sparkles, Trash2, UploadCloud } from "lucide-react";
+import { AlertTriangle, CheckCircle2, FileText, Loader2, NotebookPen, Presentation, Sparkles, Trash2, UploadCloud } from "lucide-react";
 import { toast } from "sonner";
 import type { DifficultySetting, StudyDocument, Subject, Topic } from "@shared/types";
 import { useStore } from "@/store";
@@ -13,6 +13,7 @@ import { ConfirmDialog, Dialog, DialogContent, DialogHeader } from "./ui/dialog"
 import { Badge, Label, Segmented, Select } from "./ui/misc";
 import { LongTaskProgress, useLongTask } from "./LongTask";
 import { HelpTip } from "./HelpTip";
+import { StudyNotesDialog } from "./StudyNotesDialog";
 
 /** Gesamtbudget für gespeicherten Dokumenttext im Browser (localStorage ist begrenzt). */
 const MAX_TOTAL_CHARS = 1_500_000;
@@ -44,11 +45,14 @@ interface UploadItem {
 export function DocumentsCard({ subject, topics }: { subject: Subject; topics: Topic[] }) {
   const allDocuments = useStore((s) => s.documents);
   const questions = useStore((s) => s.questions);
+  const studyNotes = useStore((s) => s.studyNotes);
   const documents = allDocuments.filter((d) => d.subjectId === subject.id);
   const [target, setTarget] = useState<string>(NEW_TOPIC);
   const [uploads, setUploads] = useState<UploadItem[]>([]);
   const [dragging, setDragging] = useState(false);
   const [quizDoc, setQuizDoc] = useState<StudyDocument | null>(null);
+  const [notesDoc, setNotesDoc] = useState<StudyDocument | null>(null);
+  const navigate = useNavigate();
   const inputRef = useRef<HTMLInputElement>(null);
 
   const update = (key: string, patch: Partial<UploadItem>) => setUploads((u) => u.map((x) => (x.key === key ? { ...x, ...patch } : x)));
@@ -99,7 +103,7 @@ export function DocumentsCard({ subject, topics }: { subject: Subject; topics: T
     <Card className="mt-6">
       <CardHeader>
         <CardTitle>Lernmaterialien</CardTitle>
-        <CardDescription>Lade Vorlesungsfolien oder Skripte hoch – KnowledgeMatch erstellt daraus Quizfragen zu genau deinem Stoff.</CardDescription>
+        <CardDescription>Lade Vorlesungsfolien oder Skripte hoch – KnowledgeMatch erstellt daraus Quizfragen und Lernzettel zu genau deinem Stoff.</CardDescription>
       </CardHeader>
       <CardContent className="space-y-5">
         <div className="grid gap-4 lg:grid-cols-[260px_1fr]">
@@ -109,7 +113,7 @@ export function DocumentsCard({ subject, topics }: { subject: Subject; topics: T
               <option value={NEW_TOPIC}>Neues Thema aus Dateiname</option>
               {topics.map((t) => <option key={t.id} value={t.id}>{t.name}</option>)}
             </Select>
-            <p className="text-xs text-slate-500">Die Datei wird in deinem Browser ausgelesen; gespeichert wird nur der Text. Bei aktiver KI wird der Text zur Fragenerstellung an den Server gesendet.</p>
+            <p className="text-xs text-slate-500">Die Datei wird in deinem Browser ausgelesen; gespeichert wird nur der Text. Bei aktiver KI wird der Text zur Fragen- und Lernzettel-Erstellung an den Server gesendet.</p>
           </div>
           <label
             htmlFor="doc-input"
@@ -156,6 +160,7 @@ export function DocumentsCard({ subject, topics }: { subject: Subject; topics: T
           <ul className="divide-y divide-slate-100 rounded-lg border border-slate-100">
             {documents.map((d) => {
               const count = questions.filter((q) => q.documentId === d.id).length;
+              const notes = studyNotes.find((n) => n.documentId === d.id);
               const unit = UNIT[d.fileType];
               const Icon = d.fileType === "pptx" ? Presentation : FileText;
               return (
@@ -173,7 +178,7 @@ export function DocumentsCard({ subject, topics }: { subject: Subject; topics: T
                       </div>
                     </div>
                   </div>
-                  <div className="flex items-center gap-2">
+                  <div className="flex flex-wrap items-center gap-2">
                     <Select
                       aria-label="Thema des Dokuments"
                       value={d.topicId}
@@ -185,10 +190,13 @@ export function DocumentsCard({ subject, topics }: { subject: Subject; topics: T
                     <Button size="sm" variant="accent" onClick={() => setQuizDoc(d)}>
                       <Sparkles /> Quiz erstellen
                     </Button>
+                    <Button size="sm" variant="outline" onClick={() => (notes ? navigate(`/lernzettel/${notes.id}`) : setNotesDoc(d))}>
+                      <NotebookPen /> {notes ? "Lernzettel öffnen" : "Lernzettel"}
+                    </Button>
                     <ConfirmDialog
                       trigger={<Button size="icon" variant="ghost" aria-label="Dokument löschen" className="text-slate-400 hover:text-bad"><Trash2 /></Button>}
                       title={`„${d.name}“ entfernen?`}
-                      description="Der gespeicherte Text wird gelöscht. Bereits erstellte Fragen und deine Ergebnisse bleiben erhalten."
+                      description={`Der gespeicherte Text${notes ? " und der Lernzettel werden" : " wird"} gelöscht. Bereits erstellte Fragen und deine Ergebnisse bleiben erhalten.`}
                       confirmLabel="Entfernen"
                       destructive
                       onConfirm={() => { useStore.getState().deleteDocument(d.id); toast.success("Dokument entfernt"); }}
@@ -201,6 +209,7 @@ export function DocumentsCard({ subject, topics }: { subject: Subject; topics: T
         )}
       </CardContent>
 
+      <StudyNotesDialog doc={notesDoc} onClose={() => setNotesDoc(null)} />
       <DocumentQuizDialog doc={quizDoc} subject={subject} topicName={quizDoc ? topicName(quizDoc.topicId) : ""} onClose={() => setQuizDoc(null)} />
     </Card>
   );

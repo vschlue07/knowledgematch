@@ -30,7 +30,7 @@ export function limitSections(sections: DocumentSection[], maxChars = DOC_LIMITS
   for (const s of sections) {
     if (used + s.text.length > maxChars) {
       const rest = maxChars - used;
-      if (rest > 300) out.push({ label: s.label, text: s.text.slice(0, rest) });
+      if (rest > 300) out.push({ ...s, text: s.text.slice(0, rest) });
       return { sections: out, truncated: true };
     }
     out.push(s);

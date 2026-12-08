@@ -5,8 +5,9 @@ import express, { type Request, type Response } from "express";
 import path from "node:path";
 import fs from "node:fs";
 import { fileURLToPath } from "node:url";
-import { aiAvailable, aiModel, coach, explain, generateDocumentQuestions, generateQuestions, gradeText, recommend, AiError } from "./ai";
+import { aiAvailable, aiModel, coach, explain, generateDocumentQuestions, generateQuestions, generateStudyNotes, gradeText, recommend, AiError } from "./ai";
 import {
+  StudyNotesRequestSchema,
   CoachRequestSchema,
   DocumentQuestionRequestSchema,
   ExplainRequestSchema,
@@ -66,6 +67,7 @@ function route<S extends z.ZodType, R>(schema: S, handler: (input: z.infer<S>) =
 
 app.post("/api/ai/questions", route(QuestionRequestSchema, generateQuestions));
 app.post("/api/ai/document-questions", route(DocumentQuestionRequestSchema, generateDocumentQuestions));
+app.post("/api/ai/study-notes", route(StudyNotesRequestSchema, generateStudyNotes));
 app.post("/api/ai/grade", route(GradeRequestSchema, gradeText));
 app.post("/api/ai/explain", route(ExplainRequestSchema, explain));
 app.post("/api/ai/coach", route(CoachRequestSchema, coach));

@@ -112,7 +112,7 @@ function DemoBanner() {
   const navigate = useNavigate();
   if (mode !== "demo") return null;
   return (
-    <div role="status" className="border-b border-accent-200 bg-accent-50">
+    <div role="status" className="border-b border-accent-200 bg-accent-50 print:hidden">
       <div className="mx-auto flex max-w-7xl flex-col gap-2 px-4 py-2.5 text-sm sm:flex-row sm:items-center sm:justify-between sm:px-6 lg:px-10">
         <p className="flex items-start gap-2 text-accent-700">
           <Info className="mt-0.5 h-4 w-4 shrink-0" />
@@ -182,12 +182,12 @@ export function AppShell() {
 
   return (
     <div className="min-h-screen bg-background">
-      <aside className="fixed inset-y-0 left-0 z-30 hidden w-64 border-r border-slate-200 bg-white lg:block">
+      <aside className="fixed inset-y-0 left-0 z-30 hidden w-64 border-r border-slate-200 bg-white lg:block print:hidden">
         <SidebarContent />
       </aside>
 
       {/* Mobile Topbar */}
-      <header className="sticky top-0 z-30 flex h-14 items-center justify-between border-b border-slate-200 bg-white/90 px-4 backdrop-blur lg:hidden">
+      <header className="sticky top-0 z-30 flex h-14 items-center justify-between border-b border-slate-200 bg-white/90 px-4 backdrop-blur lg:hidden print:hidden">
         <Logo />
         <button className="rounded-lg p-2 text-slate-600 hover:bg-slate-100" onClick={() => setOpen(true)} aria-label="Menü öffnen">
           <Menu className="h-5 w-5" />
@@ -205,9 +205,9 @@ export function AppShell() {
         </div>
       )}
 
-      <main className="lg:pl-64">
+      <main className="lg:pl-64 print:pl-0">
         <DemoBanner />
-        <div key={location.pathname} className="mx-auto max-w-7xl animate-fade-in px-4 py-6 sm:px-6 lg:px-10 lg:py-8">
+        <div key={location.pathname} className="mx-auto max-w-7xl animate-fade-in px-4 py-6 sm:px-6 lg:px-10 lg:py-8 print:max-w-none print:animate-none print:p-0">
           <PageErrorBoundary>
             <Suspense fallback={<PageLoading />}>
               <Outlet />

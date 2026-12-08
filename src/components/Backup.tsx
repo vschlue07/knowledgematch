@@ -17,6 +17,7 @@ export function currentBackupData(): BackupData {
     topics: s.topics,
     questions: s.questions,
     documents: s.documents,
+    studyNotes: s.studyNotes,
     sessions: s.sessions,
     answers: s.answers,
     settings: s.settings,

@@ -53,6 +53,12 @@ describe("Datensicherung", () => {
     topics: demo.topics,
     questions: [],
     documents: [{ id: "doc1", subjectId: demo.subjects[0].id, topicId: demo.topics[0].id, name: "VL1.pdf", fileType: "pdf", sizeBytes: 100, sections: [{ label: "Seite 1", text: "Inhalt" }], charCount: 6, truncated: false, createdAt: new Date().toISOString() }],
+    studyNotes: [
+      {
+        id: "n1", documentId: "doc1", subjectId: demo.subjects[0].id, topicId: demo.topics[0].id, docName: "VL1.pdf", source: "ai", title: "Lernzettel",
+        overview: "Überblick", sections: [{ heading: "A", points: ["Satz."], sourceRef: "Seite 1" }], keyTerms: [], selfTest: [], examTips: [], createdAt: new Date().toISOString(),
+      },
+    ],
     sessions: demo.sessions,
     answers: demo.answers,
     settings: { aiEnabled: true, notifications: { dailyReminder: true, weeklyReport: false, examAlerts: true } },
@@ -64,6 +70,12 @@ describe("Datensicherung", () => {
     const back = parseBackup(file);
     expect(back.exportedAt).toBe("2026-12-07T10:00:00.000Z");
     expect(back.data).toEqual(data);
+  });
+
+  it("liest ältere Sicherungen ohne Lernzettel", () => {
+    const { studyNotes: _omit, ...old } = data;
+    const back = parseBackup(JSON.stringify(buildBackup(old as BackupData)));
+    expect(back.data.studyNotes).toEqual([]);
   });
 
   it("lehnt fremde, beschädigte und neuere Dateien mit klarer Meldung ab", () => {

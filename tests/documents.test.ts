@@ -2,10 +2,13 @@ import { describe, expect, it } from "vitest";
 import JSZip from "jszip";
 import type { StudyDocument } from "../shared/types";
 import { isStructurallyValid } from "../shared/schemas";
-import { docxXmlToParagraphs, extractDocx, extractPptx, groupParagraphs, mergeWrappedLines, slideXmlToText, splitPlainText } from "../src/lib/extract/office";
+import { docxXmlToParagraphs, extractDocx, extractPptx, groupParagraphs, mergeWrappedLines, slideXmlToSection, slideXmlToText, splitPlainText } from "../src/lib/extract/office";
+import { checkStatement, isCompleteStatement, sectionHeading } from "../src/lib/textQuality";
 import { limitSections, topicNameFromFile } from "../src/lib/extract";
 import { extractKeyTerms, generateDocumentQuestions, splitSentences } from "../src/lib/docQuestions";
 import { sectionsForAi } from "../src/lib/learning";
+import { buildLocalStudyNotes, notesToMarkdown } from "../src/lib/studyNotes";
+import { StudyNotesRequestSchema, StudyNotesSchema } from "../shared/schemas";
 
 const SLIDES: [string, string[]][] = [
   ["ERP-Systeme – Einführung", ["Ein ERP-System ist eine integrierte Software zur Planung und Steuerung aller Ressourcen eines Unternehmens.", "ERP steht für Enterprise Resource Planning.", "Alle Fachabteilungen arbeiten mit einer gemeinsamen zentralen Datenbank."]],
@@ -82,11 +85,71 @@ describe("Textextraktion", () => {
     expect(topicNameFromFile("Vorlesungsskript Statistik.docx")).toBe("Vorlesungsskript Statistik");
   });
 
+  it("schickt der KI Folientitel getrennt vom Inhalt und validiert Lernzettel-Anfragen", () => {
+    const picked = sectionsForAi(doc.sections);
+    expect(picked[0]).toEqual({ label: "Folie 1", title: "ERP-Systeme – Einführung", text: expect.not.stringContaining("Einführung\n") });
+    expect(StudyNotesRequestSchema.safeParse({ subject: "WI", topic: "ERP", documentName: "VL.pptx", sections: picked }).success).toBe(true);
+    expect(StudyNotesRequestSchema.safeParse({ subject: "WI", topic: "ERP", documentName: "VL.pptx", sections: [] }).success).toBe(false);
+    expect(StudyNotesSchema.safeParse({ title: "x", overview: "y", sections: [], keyTerms: [], selfTest: [], examTips: [] }).success).toBe(true);
+  });
+
   it("verteilt das KI-Budget über das ganze Dokument", () => {
     const big = Array.from({ length: 100 }, (_, i) => ({ label: `Seite ${i + 1}`, text: "y".repeat(1500) }));
     const picked = sectionsForAi(big, 30_000);
     expect(picked.reduce((n, s) => n + s.text.length, 0)).toBeLessThanOrEqual(30_000);
     expect(Number(picked[picked.length - 1].label.split(" ")[1])).toBeGreaterThan(80);
+  });
+});
+
+describe("Textqualität", () => {
+  it("erkennt vollständige Aussagen", () => {
+    for (const s of [
+      "Ein ERP-System ist eine integrierte Software zur Planung und Steuerung aller Ressourcen eines Unternehmens.",
+      "Die Materialwirtschaft plant Beschaffung und Lagerbestände auf Basis der Bedarfe.",
+      "Prozessintegration verbindet Arbeitsschritte über Abteilungsgrenzen hinweg.",
+      "Viele Unternehmen nutzen Standardsoftware statt Eigenentwicklungen.",
+      "Bewegungsdaten entstehen bei jedem Geschäftsvorfall, z. B. bei einer Bestellung.",
+    ]) expect(checkStatement(s), s).toEqual({ ok: true });
+  });
+
+  it("verwirft Überschriften, Stichpunkte und abgebrochene Sätze", () => {
+    for (const s of [
+      "Vorteile und Nachteile der Datenintegration im Unternehmen",
+      "Hohe Kosten für Lizenzen und Beratung der Stammdaten",
+      "Lange Projektlaufzeiten bei der Einführung von ERP-Systemen.",
+      "Die Materialwirtschaft greift auf Stammdaten zu, wenn",
+      "und die Fakturierung erzeugt einen Beleg in der Buchhaltung.",
+      "Widerstände der Mitarbeiter gegen neue Prozesse → Schulungen",
+      "Welche Vorteile bietet ein integriertes ERP-System für Unternehmen?",
+      "Agenda: Einführung, Module, Integration und Stammdaten der Systeme",
+      "Typische Module sind Finanzbuchhaltung, Materialwirtschaft, Vertrieb …",
+      "Die Kosten (Lizenzen, Beratung, Schulung werden oft unterschätzt.",
+      "Durch geteilte Point-of-Sale-Daten sinken Schwankungen deutlich, wenn",
+      "Durch geteilte Point-of-Sale-Daten sinken die Schwankungen deutlich bei der",
+    ]) expect(checkStatement(s).ok, s).toBe(false);
+    expect(checkStatement("Der Vertrieb erfasst Kundenaufträge und stößt die Auslieferung an").ok).toBe(true);
+    expect(isCompleteStatement("Stammdaten sind langfristig gültige Daten wie Kunden.", "Stammdaten sind langfristig gültige Daten wie Kunden")).toBe(false);
+  });
+
+  it("trennt Abkürzungen nicht als Satzende ab", () => {
+    expect(splitSentences("Bewegungsdaten entstehen z. B. bei einer Bestellung. Sie verweisen auf Stammdaten.")).toEqual([
+      "Bewegungsdaten entstehen z. B. bei einer Bestellung.",
+      "Sie verweisen auf Stammdaten.",
+    ]);
+    expect(splitSentences("Die 1. Normalform verlangt atomare Werte.")).toEqual(["Die 1. Normalform verlangt atomare Werte."]);
+  });
+
+  it("liest Folientitel aus dem Titel-Platzhalter getrennt vom Inhalt", () => {
+    const xml = `<p:sld><p:cSld><p:spTree>
+      <p:sp><p:nvSpPr><p:cNvPr id="2" name="Titel 1"/><p:nvPr><p:ph type="title"/></p:nvPr></p:nvSpPr><p:txBody><a:p><a:r><a:t>Module eines ERP-Systems</a:t></a:r></a:p></p:txBody></p:sp>
+      <p:sp><p:nvSpPr><p:cNvPr id="3" name="Inhalt 2"/><p:nvPr><p:ph idx="1"/></p:nvPr></p:nvSpPr><p:txBody><a:p><a:r><a:t>Der Vertrieb erfasst</a:t></a:r><a:br/><a:r><a:t>Kundenaufträge.</a:t></a:r></a:p></p:txBody></p:sp>
+    </p:spTree></p:cSld></p:sld>`;
+    expect(slideXmlToSection(xml)).toEqual({ title: "Module eines ERP-Systems", text: "Der Vertrieb erfasst Kundenaufträge." });
+  });
+
+  it("erkennt die erste Zeile älterer Uploads als Überschrift", () => {
+    expect(sectionHeading({ text: "Stammdaten und Bewegungsdaten\nStammdaten sind langfristig gültig." }).title).toBe("Stammdaten und Bewegungsdaten");
+    expect(sectionHeading({ text: "Stammdaten sind langfristig gültige Daten wie Kunden und Lieferanten.\nNoch ein Satz." }).title).toBeUndefined();
   });
 });
 
@@ -118,6 +181,39 @@ describe("Lokaler Fragengenerator", () => {
         expect(original.map((s) => (/[.!?]$/.test(s) ? s : `${s}.`))).toContain(filled);
       }
     }
+  });
+
+  it("fragt nie Folientitel oder Satzfragmente ab", () => {
+    const messy: StudyDocument = {
+      ...doc,
+      sections: [
+        ...doc.sections,
+        { label: "Folie 6", text: "Agenda\nEinführung in ERP-Systeme und Stammdaten\nVorteile und Nachteile der Datenintegration" },
+        { label: "Folie 7", title: "Herausforderungen bei der ERP-Einführung", text: "Hohe Kosten für Lizenzen und Beratung der Stammdaten\nLange Projektlaufzeiten bei der Einführung von ERP-Systemen\nDie Materialwirtschaft greift auf Stammdaten zu, wenn\nWiderstände der Mitarbeiter gegen neue Prozesse →  Schulungen" },
+      ],
+    };
+    const bad = ["Agenda", "Einführung in ERP-Systeme", "Vorteile und Nachteile", "Herausforderungen bei", "Hohe Kosten", "Lange Projektlaufzeiten", "zu, wenn", "Widerstände", "Module eines", "Order-to-Cash\n", "Stammdaten und Bewegungsdaten“"];
+    for (let run = 0; run < 5; run++) {
+      const qs = generateDocumentQuestions(messy, { count: 15, difficulty: "mixed" });
+      const all = qs.map((q) => [q.text, ...q.options].join("\n")).join("\n");
+      for (const b of bad) expect(all).not.toContain(b);
+    }
+  });
+
+  it("erstellt lokal einen gegliederten Lernzettel ohne Agenda und mit Definitionen", () => {
+    const withAgenda: StudyDocument = {
+      ...doc,
+      sections: [{ label: "Folie 0", title: "Agenda", text: "Einführung\nModule\nIntegration" }, ...doc.sections],
+    };
+    const n = buildLocalStudyNotes(withAgenda);
+    expect(n.sections.map((s) => s.heading)).toEqual(SLIDES.map(([t]) => t));
+    expect(n.sections[0].sourceRef).toBe("Folie 1");
+    for (const s of n.sections) expect(s.points.length).toBeGreaterThan(0);
+    expect(n.keyTerms.map((k) => k.term)).toEqual(expect.arrayContaining(["ERP-System"]));
+    expect(n.selfTest.length).toBeGreaterThan(0);
+    const md = notesToMarkdown({ ...n, id: "n", documentId: doc.id, subjectId: "s", topicId: "t", docName: doc.name, source: "local", createdAt: new Date().toISOString() });
+    expect(md).toContain("## Module eines ERP-Systems");
+    expect(md).toContain("| ERP-System |");
   });
 
   it("vermeidet bereits vorhandene Fragen", () => {

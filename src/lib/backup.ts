@@ -20,7 +20,12 @@ const BackupFileSchema = z.object({
     subjects: z.array(withId.extend({ name: z.string() })),
     topics: z.array(withId.extend({ subjectId: z.string(), name: z.string() })),
     questions: z.array(withId.extend({ topicId: z.string(), type: z.string() })),
-    documents: z.array(withId.extend({ topicId: z.string(), sections: z.array(z.object({ label: z.string(), text: z.string() })) })).default([]),
+    documents: z
+      .array(withId.extend({ topicId: z.string(), sections: z.array(z.object({ label: z.string(), title: z.string().optional(), text: z.string() })) }))
+      .default([]),
+    studyNotes: z
+      .array(withId.extend({ documentId: z.string(), topicId: z.string(), title: z.string(), sections: z.array(z.object({ heading: z.string(), points: z.array(z.string()) }).passthrough()) }))
+      .default([]),
     sessions: z.array(withId.extend({ subjectId: z.string() })),
     answers: z.array(withId.extend({ sessionId: z.string(), topicId: z.string() })),
     settings: z.object({ aiEnabled: z.boolean() }).passthrough(),

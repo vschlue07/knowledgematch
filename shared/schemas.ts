@@ -54,23 +54,69 @@ export const QuestionRequestSchema = z.object({
 /** Fragen aus hochgeladenen Unterlagen. Der Dokumenttext wird clientseitig auf docChars begrenzt. */
 export const DOC_AI_LIMITS = { docChars: 60_000, sectionChars: 8_000, sections: 400 };
 
+const DocSectionsSchema = z
+  .array(
+    z.object({
+      label: z.string().max(100),
+      title: z.string().max(200).optional(),
+      text: z.string().max(DOC_AI_LIMITS.sectionChars),
+    }),
+  )
+  .min(1)
+  .max(DOC_AI_LIMITS.sections);
+
+const withinDocBudget = (r: { sections: { text: string }[] }) => r.sections.reduce((n, s) => n + s.text.length, 0) <= DOC_AI_LIMITS.docChars;
+
 export const DocumentQuestionRequestSchema = z
   .object({
     subject: z.string().max(LIMITS.shortText),
     topic: z.string().max(LIMITS.shortText),
     documentName: z.string().max(LIMITS.shortText),
-    sections: z
-      .array(z.object({ label: z.string().max(100), text: z.string().max(DOC_AI_LIMITS.sectionChars) }))
-      .min(1)
-      .max(DOC_AI_LIMITS.sections),
+    sections: DocSectionsSchema,
     count: z.number().int().min(1).max(20),
     difficulty: z.enum(["easy", "medium", "hard", "mixed"]),
     /** Bereits vorhandene Fragen zu diesem Dokument, um Wiederholungen zu vermeiden. */
     avoid: z.array(z.string().max(300)).max(60).optional(),
   })
-  .refine((r) => r.sections.reduce((n, s) => n + s.text.length, 0) <= DOC_AI_LIMITS.docChars, {
-    message: "Dokumenttext zu lang",
-  });
+  .refine(withinDocBudget, { message: "Dokumenttext zu lang" });
+
+/** Lernzettel aus hochgeladenen Unterlagen. */
+export const StudyNotesRequestSchema = z
+  .object({
+    subject: z.string().max(LIMITS.shortText),
+    topic: z.string().max(LIMITS.shortText),
+    documentName: z.string().max(LIMITS.shortText),
+    sections: DocSectionsSchema,
+  })
+  .refine(withinDocBudget, { message: "Dokumenttext zu lang" });
+
+export const StudyNotesSchema = z.object({
+  title: z.string().describe("Kurzer Titel des Lernzettels"),
+  overview: z.string().describe("Worum geht es? 2-4 Sätze Zusammenfassung des gesamten Dokuments"),
+  sections: z
+    .array(
+      z.object({
+        heading: z.string().describe("Thematische Zwischenüberschrift"),
+        points: z.array(z.string()).describe("3-7 Kernaussagen als vollständige, eigenständig verständliche Sätze"),
+        sourceRef: z.string().describe("Fundstelle(n), z. B. 'Folie 3' oder 'Folie 3–5'"),
+      }),
+    )
+    .describe("4-10 Abschnitte, die den Stoff logisch gliedern"),
+  keyTerms: z
+    .array(
+      z.object({
+        term: z.string(),
+        definition: z.string().describe("Definition in 1-2 Sätzen, nur aus den Unterlagen"),
+        sourceRef: z.string(),
+      }),
+    )
+    .describe("Die wichtigsten 5-15 Fachbegriffe"),
+  selfTest: z
+    .array(z.object({ question: z.string(), answer: z.string().describe("Kurze Musterantwort, 1-3 Sätze") }))
+    .describe("5-8 Verständnisfragen zum Selbsttest"),
+  examTips: z.array(z.string()).describe("2-5 Hinweise, worauf man beim Lernen/in der Prüfung achten sollte"),
+});
+export type StudyNotesResult = z.infer<typeof StudyNotesSchema>;
 
 export const DocumentQuestionSchema = GeneratedQuestionSchema.omit({ topic: true }).extend({
   sourceRef: z.string().describe("Fundstelle exakt wie im Material angegeben, z. B. 'Folie 4' oder 'Seite 12'"),

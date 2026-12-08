@@ -15,6 +15,7 @@ const loaders = {
   PracticePage: () => import("./PracticePage"),
   HistoryPage: () => import("./HistoryPage"),
   SettingsPage: () => import("./SettingsPage"),
+  StudyNotesPage: () => import("./StudyNotesPage"),
 };
 
 export const Pages = {
@@ -29,6 +30,7 @@ export const Pages = {
   PracticePage: lazy(loaders.PracticePage),
   HistoryPage: lazy(loaders.HistoryPage),
   SettingsPage: lazy(loaders.SettingsPage),
+  StudyNotesPage: lazy(loaders.StudyNotesPage),
 };
 
 let prefetched = false;

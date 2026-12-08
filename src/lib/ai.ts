@@ -8,6 +8,7 @@ import {
   GeneratedQuestionsSchema,
   GradeResultSchema,
   RecommendationsSchema,
+  StudyNotesSchema,
   isStructurallyValid,
 } from "@shared/schemas";
 import { useStore } from "@/store";
@@ -69,7 +70,7 @@ export const aiApi = {
     subject: string;
     topic: string;
     documentName: string;
-    sections: { label: string; text: string }[];
+    sections: { label: string; title?: string; text: string }[];
     count: number;
     difficulty: string;
     avoid?: string[];
@@ -77,6 +78,8 @@ export const aiApi = {
     const r = await post("/api/ai/document-questions", body, DocumentQuestionsSchema, 180_000, signal);
     return r.questions.filter(isStructurallyValid);
   },
+  studyNotes: (body: { subject: string; topic: string; documentName: string; sections: { label: string; title?: string; text: string }[] }, signal?: AbortSignal) =>
+    post("/api/ai/study-notes", body, StudyNotesSchema, 180_000, signal),
   grade: (body: { question: string; sampleAnswer: string; given: string }) => post("/api/ai/grade", body, GradeResultSchema, 45_000),
   explain: (body: { subject: string; topic: string; knowledge: number | null; mistakes: string[] }) => post("/api/ai/explain", body, ExplanationSchema),
   coach: (body: { messages: { role: "user" | "assistant"; content: string }[]; context: string }) => post("/api/ai/coach", body, CoachReplySchema),
